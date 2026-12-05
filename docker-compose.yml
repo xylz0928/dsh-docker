@@ -27,6 +27,9 @@ services:
       DSH_INJECTOR_PORT: "3081"
       # 宿主可达地址（host 模式下 = <宿主IP>:3081，仅设置页展示；由 local.env 提供）
       DSH_PUBLISHED_BIND: ${DSH_PUBLISHED_BIND:-}
+      # RTC 后端：留空=native(@roamhq/wrtc)；werift=纯JS裸IP候选（无 mDNS 隐藏），
+      # 用于直连候选链路诊断/规避 .local 解析问题
+      DSH_REMOTE_WEBRTC_BACKEND: ${DSH_REMOTE_WEBRTC_BACKEND:-}
     volumes:
       # HOME 骨架：.config（dingtalk 等）、git 凭据、ssh config/known_hosts
       - dsh-config:/home/dsh

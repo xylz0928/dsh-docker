@@ -22,17 +22,42 @@ ENV DEBIAN_FRONTEND=noninteractive \
 #   iproute2      启动时探测容器 IP（dsh 拒绝绑定通配地址）
 #   python3       启动时重放本地补丁（patch-dsh-model-usage.py）
 #   tini          PID 1，信号转发
+# 开发工具集：按近一周容器内实际调用中的缺失报错取证补齐：
+#   jq/rsync/wget/file/zstd/xxd/ping/dnsutils  缺失命令高频报错（command not found）
+#   python3-venv/python3-pip/python3-yaml      venv ensurepip 缺失、pip 缺失、YAML 解析
+#   tree/zip/unzip/patch/less/nc/bzip2/xz/bc/sqlite3  通用基础命令补齐
 RUN apt-get update && apt-get install -y --no-install-recommends \
+      bc \
+      bind9-dnsutils \
       bubblewrap \
+      bzip2 \
       ca-certificates \
       curl \
+      file \
       git \
       iproute2 \
+      iputils-ping \
+      jq \
+      less \
+      netcat-openbsd \
       openssh-client \
+      patch \
       procps \
       python3 \
+      python3-pip \
+      python3-venv \
+      python3-yaml \
+      rsync \
+      sqlite3 \
       tini \
+      tree \
       tzdata \
+      unzip \
+      wget \
+      xxd \
+      xz-utils \
+      zip \
+      zstd \
     && rm -rf /var/lib/apt/lists/*
 
 # pnpm：`dsh plugin --profile web add` 会把参数原样转发给 pnpm（缺了会报
