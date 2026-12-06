@@ -8,7 +8,7 @@
 #   5. 任一子进程退出即整体退出，交给容器 restart 策略拉起
 set -euo pipefail
 
-# 透传：docker run <image> <cmd> 时直接执行命令（迁移/排障用），不进启动编排。
+# 透传：docker run <image> <cmd> 时直接执行命令（排障/一次性任务用），不进启动编排。
 if [[ $# -gt 0 ]]; then
   exec "$@"
 fi
@@ -108,18 +108,16 @@ export DSH_TRUSTED_HOSTS_EFFECTIVE="${TRUSTED[*]}"
 export DSH_RUNNING_VERSION="$(dsh -V 2>/dev/null | tail -n 1 || true)"
 
 # ---------------------------------------------------------------- 3. ssh 客户端骨架
-# 注意：ssh 展开 ~ 用 passwd 的 root 家目录（/root），不认 $HOME —— 配置必须落 /root/.ssh。
-mkdir -p /root/.ssh
-chmod 700 /root/.ssh
-# known_hosts：dhost 的清单只读挂载作种子，容器本地文件才可写 ——
-# ssh 更新 known_hosts 走 rename，落在 bind mount 文件上会 EXDEV 失败（学习不落盘）。
-if [[ ! -f /root/.ssh/known_hosts && -f /root/.ssh/dhost-known-hosts ]]; then
-  cp /root/.ssh/dhost-known-hosts /root/.ssh/known_hosts
-  chmod 600 /root/.ssh/known_hosts
-fi
-if [[ ! -f /root/.ssh/config ]]; then
-  cat > /root/.ssh/config <<'EOF'
-# dsh-docker 容器内默认 ssh 客户端配置
+# ssh 客户端骨架：配置与数据全部落 $HOME/.ssh（通常由数据卷挂载提供；缺失时按
+# 下述兜底模板初始化；known_hosts 缺失时由 ssh 首次连接 accept-new 学习）。
+SSH_DIR="$HOME/.ssh"
+mkdir -p "$SSH_DIR"
+chmod 700 "$SSH_DIR"
+if [[ ! -f "$SSH_DIR/config" ]]; then
+  cat > "$SSH_DIR/config" <<'EOF'
+# 容器默认 ssh 客户端配置（兜底模板；运行时真配置由 agent-ssh 卷挂载提供）。
+# 身份=卷内 id_rsa（agent 专用）。环境特定内容（终端 host key 绕过等）属本机
+# 数据，存放于卷内 config，不随镜像分发。
 Host *
     IdentityFile ~/.ssh/id_rsa
     IdentitiesOnly yes
@@ -127,11 +125,11 @@ Host *
     UserKnownHostsFile ~/.ssh/known_hosts
     ServerAliveInterval 30
 EOF
-  chmod 600 /root/.ssh/config
+  chmod 600 "$SSH_DIR/config"
 fi
 
 # ---------------------------------------------------------------- 4. git 全局配置
-# 迁移进来的仓库属主（CIFS 映射 uid）与容器内 root 不一致，放行 dubious ownership。
+# bind 挂载的仓库属主可能与容器内进程不一致，放行 dubious ownership。
 if [[ -z "$(git config --global --get-all safe.directory 2>/dev/null || true)" ]]; then
   git config --global safe.directory '*'
 fi
@@ -150,9 +148,9 @@ if [[ -z "$want" ]]; then
 elif [[ "$have" != "$want" ]]; then
   log "dsh-docker plugin: ${have:-not installed} -> ${want}"
   if ! install_plugin; then
-    # 迁移卷的 node_modules 记录着原机 store 绝对路径 → ERR_PNPM_UNEXPECTED_STORE：
+    # 卷内 node_modules 可能记录着另一环境的 store 绝对路径 → ERR_PNPM_UNEXPECTED_STORE：
     # 按 lockfile 在容器内重建链接（pnpm install）后重试一次。
-    log "首次安装失败，pnpm install 重链后重试（迁移卷 store 路径差异）"
+    log "首次安装失败，pnpm install 重链后重试（store 路径差异）"
     if dsh plugin --profile web install && install_plugin; then
       log "dsh-docker plugin installed after store relink"
     else

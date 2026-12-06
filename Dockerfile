@@ -66,8 +66,12 @@ RUN npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" pnpm@12.21.0 --no-audit --n
     && npm cache clean --force
 
 # 数据目录骨架：/home/dsh 由 compose 的具名卷与挂载覆盖，这里只保证挂载点存在。
-# 以 root 运行：需要读取宿主 /root/.ssh 下 600 权限的密钥（bind mount 不改属主）。
-RUN mkdir -p /home/dsh/.dsh/plugins /home/dsh/.ssh /workspace
+# 以 uid1000(node) 运行：与 hermes 同 uid → 共享 skills / agent-ssh 卷属主直配；
+# 宿主 root key 不再挂载（ssh 走 agent-ssh 卷专用 key）。passwd home 对齐 /home/dsh，
+# ssh 的 ~ 展开（认 passwd 不认 $HOME）才与 $HOME 一致。
+RUN mkdir -p /home/dsh/.dsh/plugins /home/dsh/.ssh /workspace \
+    && usermod -d /home/dsh node \
+    && chown -R 1000:1000 /home/dsh /workspace
 
 COPY payload/ /opt/dsh-docker/
 COPY plugin/ /opt/dsh-docker/plugin/
@@ -94,5 +98,9 @@ EXPOSE 3080 3081
 
 HEALTHCHECK --interval=30s --timeout=6s --start-period=45s --retries=3 \
   CMD curl -fsS --max-time 5 "http://127.0.0.1:${DSH_INJECTOR_PORT:-3081}/" -o /dev/null || exit 1
+
+# 以 uid1000(node) 运行（2026-06 迁移）：entrypoint 的 root 专属块已移除，
+# 全部数据面卷属主已归一 1000；docker exec 默认用户也随之为 1000。
+USER node
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/opt/dsh-docker/entrypoint.sh"]

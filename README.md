@@ -70,14 +70,23 @@ Portainer stack（compose）管理，经反代对外提供服务，数据全部�
 | `dsh-data:/home/dsh/.dsh` | **会话历史**、设置、DSH 凭据（api key）、skills、profiles |
 | `dsh-plugins:/home/dsh/.dsh/plugins` | 插件，单独管理 |
 | `dsh-skills:/home/dsh/.dsh/skills` | skill 独立卷（卷根 = skills 目录内容），供其它 Agent 容器共用 |
-| `/root/.ssh/id_rsa(.pub)`（ro）+ `/root/.ssh/dhost-known-hosts`（ro 种子）—— 必须挂 /root/.ssh（ssh 展开 ~ 用 passwd 家目录，不认 $HOME）；容器本地 known_hosts 由种子初始化，否则 ssh 的 rename 更新在 bind mount 上 EXDEV 失败、学习不落盘 | **宿主 root 的 SSH key**，容器内 git/ssh 以此身份访问远端 |
-
-> **密钥边界**：仓库与镜像不携带任何密钥内容。私钥由各环境在 compose 里挂载自己的
-> 宿主 `/root/.ssh`；“哪台节点信任这把钥匙”是**每套部署各自的本地动作**——把你自己
-> 宿主的公钥追加到目标节点的 `authorized_keys`（OpenWrt 在 `/etc/dropbear/authorized_keys`），
-> 镜像升级不会、也不应该触及这层信任关系。
+| `agent-ssh:/home/dsh/.ssh` | **SSH 身份卷**：卷根即 `~/.ssh`（`id_rsa` + `config` + `known_hosts`）。把自己的密钥对放进卷内 `id_rsa` 即完成身份配置；可与同宿主其它 Agent 容器共用同一卷 |
 | `/mnt/docker-files/dsh/workspace` → `/home/dsh/coding` | **项目数据** = 容器工作目录（`~/coding`） |
 | 同上 → `/home/zed/coding/docker` | 兼容迁移会话与 skill 里的旧路径（不需要可删） |
+
+> **密钥边界**：仓库与镜像不携带任何密钥，也不携带任何环境信息（网络地址/主机名/节点清单
+> 一律属于部署侧数据）。私钥由各环境放进自己的 `agent-ssh` 卷；"哪台节点信任这把钥匙"是
+> **每套部署各自的本地动作**——把你自己的公钥追加到目标节点的 `authorized_keys`
+> （OpenWrt 在 `/etc/dropbear/authorized_keys`），镜像升级不会、也不应该触及这层信任关系。
+> 卷内 `config` / `known_hosts` 同理：环境特定策略（如 host key 绕过）写在卷里，不进镜像。
+
+### 设计分层（镜像 / compose / 数据）
+
+- **镜像（Dockerfile + entrypoint）**：只含通用能力——以非 root（uid1000）运行、标准
+  OpenSSH 布局、启动引导；零环境信息，任何用户开箱可用。
+- **compose**：面向本地环境——挂载、端口、环境变量都在这一层改。
+- **数据卷 / local.env**：环境数据——密钥、ssh config、known_hosts、节点清单
+  （local.env 被 gitignore）；镜像升级不触碰这一层。
 
 改挂载/端口/环境变量后在 Portainer 里 Update the stack 即可；数据卷不受镜像更新影响。
 
