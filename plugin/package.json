@@ -1,6 +1,6 @@
 {
   "name": "dsh-docker",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Settings section \"Docker DSH\": image/official/running version, trusted reverse proxy, open ports, timezone, current time, and an official-version check button.",
   "type": "module",
   "main": "./lib/index.js",

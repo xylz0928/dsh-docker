@@ -179,7 +179,9 @@ DSH_PID=$!
 # 落盘启动 URL（含 launch token）→ 注入代理的 token 来源；只写 0600 文件，不打印 token。
 (
   for _ in $(seq 1 120); do
-    tok="$(grep -oE 'https://[^[:space:]]*token=[A-Za-z0-9_-]+' "$LOG_FILE" 2>/dev/null | tail -n 1 || true)"
+    # http 与 https 都收：launch token 行的 scheme 跟随 --public-url / 监听协议，
+    # 无 TLS 的部署（纯 http 反代或本地测试）下只有 http 形式可捕获。
+    tok="$(grep -oE 'https?://[^[:space:]]*token=[A-Za-z0-9_-]+' "$LOG_FILE" 2>/dev/null | tail -n 1 || true)"
     if [[ -n "$tok" ]]; then
       umask 077
       printf '%s\n' "$tok" > "$URL_FILE.tmp.$$" && mv -f "$URL_FILE.tmp.$$" "$URL_FILE"
