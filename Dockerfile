@@ -19,6 +19,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # 运行期依赖：
 #   bubblewrap    dsh 的文件沙箱（dsh-sandbox-local 的 Linux runner，容器内回落 landlock）
 #   git/openssh   会话内 git 操作与 GitHub 远端
+#   gh/glab       GitHub / GitLab CLI；gh 支持运行时传入 GH_TOKEN
 #   iproute2      启动时探测容器 IP（dsh 拒绝绑定通配地址）
 #   python3       启动时重放本地补丁（patch-dsh-model-usage.py）
 #   tini          PID 1，信号转发
@@ -34,6 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       file \
+      gh \
       git \
       iproute2 \
       iputils-ping \
@@ -59,6 +61,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       zip \
       zstd \
     && rm -rf /var/lib/apt/lists/*
+
+# Bookworm 不提供 glab：安装上游固定版本并验证归档摘要。
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) sha=122d79b077a23cebe169e9fc529b2fb94dcb7591babf9dfd6ece0ef32ef12b3c ;; \
+      arm64) sha=1ba946e3599f9a32ffde4726c11aa9a24e7640ae80c6933a03e754e5600767b5 ;; \
+      *) echo "Unsupported glab architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    archive="$(mktemp)"; \
+    curl -fsSL --retry 3 -o "$archive" "https://gitlab.com/gitlab-org/cli/-/releases/v1.140.0/downloads/glab_1.140.0_linux_${arch}.tar.gz"; \
+    printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -; \
+    tar -xzf "$archive" -C /usr/local/bin --strip-components=1 bin/glab; \
+    rm -f "$archive"
 
 # pnpm：`dsh plugin --profile web add` 会把参数原样转发给 pnpm（缺了会报
 # "pnpm was not found"），版本对齐原主机（12.21.0 / lockfileVersion 9.0）。
