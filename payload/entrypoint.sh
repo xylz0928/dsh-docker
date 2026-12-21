@@ -160,7 +160,22 @@ else
   log "dsh-docker plugin: ${have} (up to date)"
 fi
 
-# ---------------------------------------------------------------- 6. 组装并启动 dsh
+# ---------------------------------------------------------------- 6. 清理上次异常退出留下的锁
+# 容器被停止时进程可能正持锁刷新凭据，SIGKILL 令 finally 清理来不及执行，
+# 数据卷里会残留 .lock / .holder-* 文件。上游按记录的 PID 判活，而容器每次
+# 启动的 PID 分配相同，残留记录的 PID 恰好会被新进程复用 → 锁永远判为
+# "他人持有"，凭据插件激活失败（launch token 缺失、控制连接 SERVER_CREDENTIALS_BUSY）。
+# 此处执行时本容器内尚无其它实例，满足上游"所有实例停止后再删"的前置条件。
+stale_locks=0
+for f in "$HOME/.dsh/.credentials.yaml.lock" \
+         "$HOME/.dsh/.ds-harness-remote-migration"/credential-refresh-gate.holder-* \
+         "$HOME/.dsh/ds-harness-remote"/servers/*/*/*.holder-*; do
+  # glob 未命中时字面量不等于存在，-e 兜底；marker 文件（gate/refresh-lock 本体）不在匹配范围内
+  if [[ -e "$f" ]]; then rm -f "$f" && stale_locks=$((stale_locks + 1)); fi
+done
+log "stale locks cleaned: ${stale_locks}"
+
+# ---------------------------------------------------------------- 7. 组装并启动 dsh
 # --patch 必须紧跟 profile 名（root 解析器在遇到第一个未知选项后把剩余参数全部
 # 透传给 web 应用，应用不认识 --patch → "unknown option"）。
 ARGS=(web --patch "$OVERLAY" --no-open --host "$DSH_WEB_HOST" --port "$DSH_WEB_PORT")
@@ -194,7 +209,7 @@ CAP_PID=$!
 tail -n +1 -f "$LOG_FILE" &
 TAIL_PID=$!
 
-# ---------------------------------------------------------------- 7. 注入代理
+# ---------------------------------------------------------------- 8. 注入代理
 DSH_URL_FILE="$URL_FILE" \
 DSH_UPSTREAM_HOST="$DSH_WEB_HOST" \
 DSH_UPSTREAM_PORT="$DSH_WEB_PORT" \

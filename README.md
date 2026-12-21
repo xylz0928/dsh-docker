@@ -202,7 +202,7 @@ model-usage 补丁的退出条件：上游发版修复后锚点检测会提示�
 ```
 Dockerfile                  基座 node:24-bookworm-slim + 运行期依赖 + 全局 dsh
 docker-compose.yml          Portainer stack 定义
-payload/entrypoint.sh       启动编排（IP 探测/覆盖层/插件安装/双进程监管）
+payload/entrypoint.sh       启动编排（IP 探测/覆盖层/插件安装/残留锁清理/双进程监管）
 payload/token-injector.js   launch token 注入代理
 scripts/patch-dsh-model-usage.py  第三方包临时补丁（四处修复，不进镜像，手动幂等执行）
 plugin/                     设置页「Docker DSH」分区（host + client）

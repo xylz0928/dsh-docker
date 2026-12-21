@@ -112,8 +112,13 @@ WORKDIR /workspace
 # 3081 = 注入代理（反代指向的端口）；3080 = dsh web 本体（仅容器内可达）
 EXPOSE 3080 3081
 
+# 健康探测走不存在的路径：injector→dsh 全链路存活时 dsh 返回 404，
+# 与首页 GET / 不同，该路径不会触发设备凭据签发，探测本身不产生副作用
+# （首页探测每 30s 签发一条凭据，会持续膨胀 .credentials.yaml）。
+# 判定：拿到 2xx–4xx 即健康；5xx（injector 上游不可达返回 502）或
+# 连不上 injector（000）即不健康。
 HEALTHCHECK --interval=30s --timeout=6s --start-period=45s --retries=3 \
-  CMD curl -fsS --max-time 5 "http://127.0.0.1:${DSH_INJECTOR_PORT:-3081}/" -o /dev/null || exit 1
+  CMD sh -c 'c=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://127.0.0.1:${DSH_INJECTOR_PORT:-3081}/healthz-nonexistent"); [ "$c" -ge 200 ] && [ "$c" -lt 500 ]'
 
 # 以 uid1000(node) 运行（2026-06 迁移）：entrypoint 的 root 专属块已移除，
 # 全部数据面卷属主已归一 1000；docker exec 默认用户也随之为 1000。
