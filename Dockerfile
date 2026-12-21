@@ -19,7 +19,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # 运行期依赖：
 #   bubblewrap    dsh 的文件沙箱（dsh-sandbox-local 的 Linux runner，容器内回落 landlock）
 #   git/openssh   会话内 git 操作与 GitHub 远端
-#   gh/glab       GitHub / GitLab CLI；登录由用户在运行时按需完成
+#   gh/glab       GitHub / GitLab CLI；gh 支持运行时传入 GH_TOKEN
 #   iproute2      启动时探测容器 IP（dsh 拒绝绑定通配地址）
 #   python3       entrypoint 生成受信 authority 覆盖层
 #   tini          PID 1，信号转发
