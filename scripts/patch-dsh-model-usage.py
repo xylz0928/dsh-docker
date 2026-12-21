@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 """
-给 @ponydev/dsh-model-usage 打本地补丁（3 处），可重复执行、幂等。
+给 @ponydev/dsh-model-usage 打本地补丁（4 处），可重复执行、幂等。
 
-背景（两个都是插件自身缺陷，非配置问题）：
+**本脚本不进镜像**（镜像只打包 payload/ 与 plugin/）：对第三方包的文件级补丁属
+临时运维动作，随运维按需执行；插件重装或 profile 从备份恢复后需重跑。
+
+背景（前两个是插件自身缺陷，后两个是 dsh 侧契约变更，均非配置问题）：
   [1] 小米适配器写死账户余额接口 platform.xiaomimimo.com/api/v1/balance，
       而本机的 key 是 tp- 前缀的 Token Plan key → 必 401，
       且 index.js 的 catch 把错误码硬编码成 fetch-failed → 前端显示成「网络请求失败」。
   [2] ledger.js 回填用 zstdDecompressSync，而 dsh 会话日志是「多 frame 拼接的 zstd」，
       Node 只解第一帧（实测 189 / 1,111,948 字节）→ 历史一条都抓不到。
+  [3] dsh ≥0.3 起 webServer 按路由 auth 策略（默认 required）先行认证，再把 peer
+      传入 handler；本插件仍拿原始 req 调 connection.admit(req)，该版本下抛异常，
+      被上层吞成 400 空体 → /model-usage 整个前缀路由不可用（前端用量分区取不到数）。
+      改为优先使用传入的 peer，旧版 dsh 没有 peer 时回落 admit，两个版本都能跑。
 
 用法：
-  python3 patch-dsh-model-usage.py          # 应用（幂等）
-  python3 patch-dsh-model-usage.py --check  # 只检查状态，不改动
+  python3 scripts/patch-dsh-model-usage.py            # 应用（幂等）
+  python3 scripts/patch-dsh-model-usage.py --check     # 只检查状态，不改动
+  python3 scripts/patch-dsh-model-usage.py <包目录>     # 指定目标（默认 profile 内）
 """
 import json
 import os
@@ -20,7 +28,8 @@ import shutil
 import sys
 import time
 
-PKG = os.path.expanduser("~/.dsh/profiles/web/node_modules/@ponydev/dsh-model-usage")
+DEFAULT_PKG = os.path.expanduser("~/.dsh/profiles/web/node_modules/@ponydev/dsh-model-usage")
+PKG = next((a for a in sys.argv[1:] if not a.startswith("--")), DEFAULT_PKG)
 MARK = "[dsh-lan-fix]"
 CHECK_ONLY = "--check" in sys.argv
 
@@ -137,6 +146,34 @@ function dshLanFixDecompressAll(buf) {
 
 """ % MARK
 
+# ---------------------------------------------------------------- ④ index.js 路由鉴权
+# 原文：handler 自己拿原始 req 过 connection.admit。dsh ≥0.3 由 webServer 先鉴权、
+# 把 peer 传进 handler，admit(原始 req) 在该版本抛异常 → 前缀路由整体 400 空体。
+ROUTE_OLD = """      handler: async (req, res) => {
+        const admission = scope.connection.admit(req)
+        if ('rejection' in admission) {
+          res.writeHead(admission.rejection)
+          res.end(admission.rejection === 401 ? 'unauthorized' : 'forbidden')
+          return
+        }"""
+
+ROUTE_NEW = """      // %s peer 鉴权：dsh ≥0.3 由 webServer 先按路由 auth 策略认证并把 peer 传入
+      // handler；拿原始 req 调 connection.admit 在该版本抛异常 → 前缀路由整体 400。
+      // 优先用传入的 peer，旧版 dsh 无 peer 时回落 admit，两代都能运行。
+      handler: async (req, res, peer) => {
+        let rejection
+        if (peer !== undefined) {
+          if (peer.signal && peer.signal.aborted) rejection = 401
+        } else if (scope.connection) {
+          const admission = scope.connection.admit(req)
+          if ('rejection' in admission) rejection = admission.rejection
+        }
+        if (rejection) {
+          res.writeHead(rejection)
+          res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+          return
+        }""" % MARK
+
 
 def read(path):
     with open(path, encoding="utf-8") as fh:
@@ -155,7 +192,9 @@ def write_atomic(path, text):
 
 def apply_one(tag, path, old, new, anchor=None):
     src = read(path)
-    if new.split("\n")[0][:60] in src or (MARK in src and old not in src):
+    # 幂等判据只看新代码首行（含 MARK，且各处互不相同）：不回落到「文件里有 MARK」，
+    # 否则同一文件的前一处补丁会把「锚点丢失」误报成「已打过补丁」，掩盖上游变更。
+    if new.split("\n")[0][:60] in src:
         print("  [%s] 已打过补丁，跳过" % tag)
         return True
     if old not in src:
@@ -214,6 +253,7 @@ def main():
     ok = True
     ok &= apply_one("adapters/xiaomi", FILES["adapters"], XIAOMI_OLD, XIAOMI_NEW)
     ok &= apply_one("index/error-code", FILES["index"], ERR_OLD, ERR_NEW)
+    ok &= apply_one("index/route-auth", FILES["index"], ROUTE_OLD, ROUTE_NEW)
     ok &= apply_one("ledger/zstd", FILES["ledger"], LEDGER_CALL_OLD, LEDGER_CALL_NEW, anchor=HELPER_ANCHOR)
     reset_ledger_if_empty()
 

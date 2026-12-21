@@ -3,9 +3,8 @@
 #   1. 探测容器 IP（dsh 拒绝绑定通配地址，必须给一个本机接口的具体 IP）
 #   2. 由 DSH_PUBLIC_URL / DSH_TRUSTED_HOSTS 生成 cordis --patch 覆盖层
 #      （受信反代、监听地址；覆盖层在 cordis.patch.yml 之后应用）
-#   3. 重放本地补丁（@ponydev/dsh-model-usage 三处修复，幂等）
-#   4. 启动 dsh web + token 注入代理，捕获 launch token 供注入代理使用
-#   5. 任一子进程退出即整体退出，交给容器 restart 策略拉起
+#   3. 启动 dsh web + token 注入代理，捕获 launch token 供注入代理使用
+#   4. 任一子进程退出即整体退出，交给容器 restart 策略拉起
 set -euo pipefail
 
 # 透传：docker run <image> <cmd> 时直接执行命令（排障/一次性任务用），不进启动编排。
@@ -161,10 +160,7 @@ else
   log "dsh-docker plugin: ${have} (up to date)"
 fi
 
-# ---------------------------------------------------------------- 6. 重放本地补丁
-python3 /opt/dsh-docker/patch-dsh-model-usage.py || log "WARN: model-usage 补丁重放失败（不阻断启动）"
-
-# ---------------------------------------------------------------- 7. 组装并启动 dsh
+# ---------------------------------------------------------------- 6. 组装并启动 dsh
 # --patch 必须紧跟 profile 名（root 解析器在遇到第一个未知选项后把剩余参数全部
 # 透传给 web 应用，应用不认识 --patch → "unknown option"）。
 ARGS=(web --patch "$OVERLAY" --no-open --host "$DSH_WEB_HOST" --port "$DSH_WEB_PORT")
@@ -198,7 +194,7 @@ CAP_PID=$!
 tail -n +1 -f "$LOG_FILE" &
 TAIL_PID=$!
 
-# ---------------------------------------------------------------- 8. 注入代理
+# ---------------------------------------------------------------- 7. 注入代理
 DSH_URL_FILE="$URL_FILE" \
 DSH_UPSTREAM_HOST="$DSH_WEB_HOST" \
 DSH_UPSTREAM_PORT="$DSH_WEB_PORT" \

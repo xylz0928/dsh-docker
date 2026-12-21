@@ -180,12 +180,12 @@ launch-token 换 cookie（launch-token 门禁只挡“绕过注入代理直打 3
 | 个人 profile 配置 | 卷内 `cordis.patch.yml` | 官方 profile 补丁层（配置，非代码） |
 | Docker DSH 设置分区 | 卷内 profile 依赖 `dsh-docker` | 官方插件，按 version 幂等重装 |
 | token 注入 | 镜像内独立进程 | sidecar，与 dsh 版本无关 |
-| @ponydev/dsh-model-usage 三处修复 | 卷内 profile node_modules | **唯一文件级补丁**（第三方包，非官方 dsh），启动幂等重放、fail-soft |
+| @ponydev/dsh-model-usage 四处修复 | 卷内 profile node_modules | 第三方包的文件级临时补丁，**不进镜像**：`scripts/patch-dsh-model-usage.py` 手动幂等执行 |
 
 升级后验收：`verify.sh` 全绿 + 启动日志无 `did not activate`（官方若改插件 id，
 profile 对应配置条目会失活，属配置层问题）+ 设置页分区正常。
-model-usage 补丁的退出条件：上游发版修复后锚点检测会提示“锚点未找到”，届时删掉
-entrypoint 中的重放行即可。
+model-usage 补丁的退出条件：上游发版修复后锚点检测会提示“锚点未找到”，届时直接删除
+`scripts/patch-dsh-model-usage.py` 即可（镜像不再携带该补丁，无需改 entrypoint）。
 
 ### 换域名（反代地址变更）
 
@@ -202,9 +202,9 @@ entrypoint 中的重放行即可。
 ```
 Dockerfile                  基座 node:24-bookworm-slim + 运行期依赖 + 全局 dsh
 docker-compose.yml          Portainer stack 定义
-payload/entrypoint.sh       启动编排（IP 探测/覆盖层/插件安装/补丁重放/双进程监管）
+payload/entrypoint.sh       启动编排（IP 探测/覆盖层/插件安装/双进程监管）
 payload/token-injector.js   launch token 注入代理
-payload/patch-dsh-model-usage.py  本地补丁（小米 Token Plan 端点 / 错误码 / 多 frame zstd 回填）
+scripts/patch-dsh-model-usage.py  第三方包临时补丁（四处修复，不进镜像，手动幂等执行）
 plugin/                     设置页「Docker DSH」分区（host + client）
 examples/cordis.patch.yml   新用户 profile 覆盖层示例
 ```
