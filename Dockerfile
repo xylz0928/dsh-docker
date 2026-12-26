@@ -8,8 +8,8 @@ ARG NODE_IMAGE=node:24-bookworm-slim
 FROM ${NODE_IMAGE}
 
 # 官方 dsh 版本，取自仓库根 dsh-version 文件；打包版本取自 VERSION。
-ARG DSH_VERSION=0.2.2-rc.5
-ARG DSH_IMAGE_VERSION=1.0.0
+ARG DSH_VERSION=0.3.0-rc.5
+ARG DSH_IMAGE_VERSION=1.2.4
 ARG DSH_GIT_REV=unknown
 
 ENV DEBIAN_FRONTEND=noninteractive \
