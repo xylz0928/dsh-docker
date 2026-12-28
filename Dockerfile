@@ -78,7 +78,9 @@ RUN set -eu; \
 
 # pnpm：`dsh plugin --profile web add` 会把参数原样转发给 pnpm（缺了会报
 # "pnpm was not found"），版本对齐原主机（12.21.0 / lockfileVersion 9.0）。
-RUN npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" pnpm@12.21.0 --no-audit --no-fund \
+RUN npm install -g \
+      --allow-scripts=pnpm,@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
+      "@deepseek-ai/dsh@${DSH_VERSION}" pnpm@12.21.0 --no-audit --no-fund \
     && npm cache clean --force
 
 # 数据目录骨架：/home/dsh 由 compose 的具名卷与挂载覆盖，这里只保证挂载点存在。
