@@ -49,6 +49,14 @@ fi
 code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: evil.example.com' "$BASE/api" || echo 000)"
 [[ "$code" == "403" ]] && ok "未受信 Host -> 403（围栏拦截）" || bad "未受信 Host -> $code（期望403）"
 
+echo "== 3b. WorkBuddy 卡片路由（插件独立 trustedHosts）=="
+if [[ -n "$EXPECT_HOST" ]]; then
+  PUB="$(docker exec dsh printenv DSH_PUBLIC_URL 2>/dev/null || true)"
+  EXPECT_ORIGIN="${PUB%/}"
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: $EXPECT_HOST" -H "Origin: $EXPECT_ORIGIN" "$BASE/plugins/dsh-connect-workbuddy/usage?action=get" || echo 000)"
+  [[ "$code" == "200" ]] && ok "插件卡片 Host($EXPECT_HOST) -> 200" || bad "插件卡片 Host($EXPECT_HOST) -> $code（期望200，检查 trustedHosts 同步）"
+fi
+
 echo "== 4. 设置页数据接口 =="
 info="$(curl -sS -b "$JAR" "$BASE/docker-dsh/info" || true)"
 if echo "$info" | grep -q '"packVersion"'; then
@@ -69,9 +77,10 @@ if docker exec dsh node -p "require('/home/dsh/.dsh/profiles/web/node_modules/ds
 else
   bad "dsh-docker 插件未装入 profile"
 fi
-logs="$(docker logs dsh 2>&1 | tail -n 200 || true)"
+logs="$(docker logs dsh 2>&1 || true)"
 for pat in 'dsh-docker plugin' 'trustedHosts' 'injector'; do
-  if echo "$logs" | grep -q "$pat"; then ok "日志含 [$pat]"; else bad "日志缺 [$pat]"; fi
+  # 不用 grep -q：pipefail 下 grep 提前退出会让 echo 吃 SIGPIPE 而误判
+  if printf '%s\n' "$logs" | grep -F -- "$pat" >/dev/null; then ok "日志含 [$pat]"; else bad "日志缺 [$pat]"; fi
 done
 if echo "$logs" | grep -qiE 'sandbox.*(bwrap|landlock)|runner'; then
   ok "沙箱探测: $(echo "$logs" | grep -iE 'sandbox|bwrap|landlock' | tail -n 2 | tr '\n' ' ')"

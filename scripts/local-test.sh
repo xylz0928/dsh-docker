@@ -126,6 +126,10 @@ verify)
   code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: evil.example.com' "$BASE/api" || echo 000)"
   [[ "$code" == "403" ]] && ok "未受信 Host -> 403" || bad "未受信 Host -> $code（期望403）"
 
+  echo "== 4b. WorkBuddy 卡片路由（插件独立 trustedHosts）=="
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: 127.0.0.1:13081' -H "Origin: $BASE" "$BASE/plugins/dsh-connect-workbuddy/usage?action=get" || echo 000)"
+  [[ "$code" == "200" ]] && ok "插件卡片 Host(127.0.0.1:13081) -> 200" || bad "插件卡片 -> $code（期望200，检查 trustedHosts 同步）"
+
   echo "== 5. 版本信息 =="
   info="$(curl -sS -b "$JAR" "$BASE/docker-dsh/info" || true)"
   if echo "$info" | grep -q "\"packVersion\":\"$(pack)\"" && \
@@ -144,9 +148,9 @@ verify)
   else
     bad "dsh-docker 插件未装入 profile"
   fi
-  logs="$(run "docker logs $CONTAINER 2>&1" | tail -n 300 || true)"
+  logs="$(run "docker logs $CONTAINER 2>&1" || true)"
   for pat in 'dsh-docker plugin' 'trustedHosts' 'injector'; do
-    if echo "$logs" | grep -q "$pat"; then ok "日志含 [$pat]"; else bad "日志缺 [$pat]"; fi
+    if printf '%s\n' "$logs" | grep -F -- "$pat" >/dev/null; then ok "日志含 [$pat]"; else bad "日志缺 [$pat]"; fi
   done
   if echo "$logs" | grep -qiE 'error|FATAL' | grep -vq 'error-code\|no error'; then
     echo "  NOTE 日志中含 error 行："

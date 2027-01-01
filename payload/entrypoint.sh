@@ -100,6 +100,93 @@ PY
 } > "$OVERLAY"
 log "trustedHosts: ${TRUSTED[*]}"
 
+# ---------------------------------------------------------------- 2b. 同步插件自身的 trustedHosts
+# dsh-connect-workbuddy 的卡片路由有独立 Host/Origin 门禁（issue #261），不读宿主的
+# connection.trustedHosts：反代部署下 DSH 主页面正常，但卡片所有 /plugins/... 请求
+# 返回 403 {"error":"host-not-trusted"}，导致「网页登录 / 扫码登录」按钮不出现。
+# 这里把同一份受信 authority 幂等合并进插件 config，用户只需维护 DSH_PUBLIC_URL /
+# DSH_TRUSTED_HOSTS 一处。patch 的 config 是整对象覆盖，因此只定点改插件那一段，
+# 保留用户其余插件配置与注释。
+python3 - "$HOME/.dsh/profiles/web/cordis.patch.yml" "${TRUSTED[@]}" <<'PY'
+import os, re, stat, sys
+from urllib.parse import urlsplit
+
+path = sys.argv[1]
+profile = os.path.dirname(path)
+
+def canonical(entry):
+    """只保留插件 assertTrustedAuthority 接受的裸 host[:port] authority。"""
+    v = entry.strip()
+    if not v or any(c.isspace() for c in v) or "://" in v or "/" in v or "@" in v:
+        return None
+    if v.lower() in ("0.0.0.0", "[::]"):
+        return None
+    try:
+        p = urlsplit("http://" + v)
+        if not p.hostname or p.path not in ("", "/") or p.query or p.fragment:
+            return None
+    except ValueError:
+        return None
+    return v
+
+want = [e for e in (canonical(x) for x in sys.argv[2:]) if e]
+try:
+    with open(path, encoding="utf-8") as f:
+        original = f.read()
+except FileNotFoundError:
+    original = None
+
+lines = original.splitlines(keepends=True) if original is not None else []
+start = next((i for i, l in enumerate(lines) if l.strip() == "- id: dsh-connect-workbuddy"), None)
+if start is not None:
+    cfg = next((i for i in range(start, min(start + 5, len(lines))) if lines[i].rstrip() == "  config:"), None)
+    if cfg is None:
+        print("[entrypoint] plugin trustedHosts sync: config block missing, skipped")
+        raise SystemExit(0)
+    end = next((i for i in range(cfg + 1, len(lines)) if lines[i].startswith("- id: ")), len(lines))
+    block = lines[cfg + 1:end]
+    t_idx = next((i for i, l in enumerate(block) if l.rstrip() == "    trustedHosts:"), None)
+    old = []
+    if t_idx is not None:
+        j = t_idx + 1
+        while j < len(block) and re.match(r"^      - ", block[j]):
+            old.append(block[j].strip()[2:].strip())
+            j += 1
+        del_end = j
+    else:
+        del_end = 0
+    out = list(old)
+    for e in want:
+        if e not in out:
+            out.append(e)
+    head = block[:t_idx] if t_idx is not None else []
+    tail = block[del_end:] if t_idx is not None else block
+    new_lines = lines[:cfg + 1] + head + ["    trustedHosts:\n"] + [f"      - {e}\n" for e in out] + tail + lines[end:]
+elif os.path.isdir(os.path.join(profile, "node_modules", "dsh-connect-workbuddy")):
+    # 插件已安装但 patch 里还没有它的配置段：补一个只含 trustedHosts 的段。
+    new_lines = lines + (["\n"] if lines and not lines[-1].endswith("\n") else [])
+    new_lines += ["- id: dsh-connect-workbuddy\n", "  name: dsh-connect-workbuddy\n", "  config:\n", "    trustedHosts:\n"]
+    new_lines += [f"      - {e}\n" for e in want]
+    out = list(want)
+else:
+    print("[entrypoint] plugin trustedHosts sync: plugin not installed, skipped")
+    raise SystemExit(0)
+
+updated = "".join(new_lines)
+if original is not None and updated == original:
+    print("[entrypoint] plugin trustedHosts: up to date")
+    raise SystemExit(0)
+
+st = os.stat(path)
+tmp = path + ".tmp-entrysync"
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write(updated)
+os.chown(tmp, st.st_uid, st.st_gid)
+os.chmod(tmp, stat.S_IMODE(st.st_mode))
+os.replace(tmp, path)
+print(f"[entrypoint] plugin trustedHosts synced ({len(out)} authorities)")
+PY
+
 # 环境快照：设置页「Docker DSH」区块经 /docker-dsh/info 展示
 export DSH_WEB_HOST
 export DSH_TRUSTED_HOSTS_EFFECTIVE="${TRUSTED[*]}"
